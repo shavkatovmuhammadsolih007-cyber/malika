@@ -99,8 +99,8 @@ class Telegram:
             log.info("Бошқа суҳбат кетяпти, %s қўнғироғи олинмади", chat_id)
             return
         gapi, brain = self.ctx.gapi, self.ctx.brain(self.me_name)
-        if gapi is None or brain is None:
-            log.warning("Gapi ёки Claude калити йўқ — қўнғироқ олинмади")
+        if gapi is None:
+            log.warning("Gapi токени йўқ — қўнғироқ олинмади")
             return
         try:
             usage = await gapi.usage()

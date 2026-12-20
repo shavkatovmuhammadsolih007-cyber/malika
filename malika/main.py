@@ -11,7 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from . import config
-from .brain import Brain, pick_fastest_haiku
+from .brain import Brain, ScriptBrain, pick_fastest_haiku
 from .gapi import Gapi, GapiError
 from .telegram import Telegram
 
@@ -42,9 +42,9 @@ class Malika:
         self.tg = Telegram(self)
         self.lock = asyncio.Lock()
 
-    def brain(self, owner: str) -> Brain | None:
+    def brain(self, owner: str):
         if not (self.cfg.get("anthropic_key") and self.cfg.get("model")):
-            return None
+            return ScriptBrain(owner)  # Claude калити йўқ: вақтинча тайёр жумлалар билан
         return Brain(self.cfg["anthropic_key"], self.cfg["model"], owner)
 
     async def startup(self, _app):

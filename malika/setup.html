@@ -43,7 +43,8 @@
   </section>
 
   <section id="s2">
-    <h2><span class="n">2</span> Claude калити</h2>
+    <h2><span class="n">2</span> Claude калити <span class="hint">(ихтиёрий)</span></h2>
+    <p class="hint">Калитсиз ҳам ишлайди: Малика тайёр жумлалар билан хабар қабул қилади. Калит қўйсангиз, ўзи ўйлаб гаплашади.</p>
     <label for="claude">Anthropic API калити</label>
     <input id="claude" type="password" autocomplete="off" placeholder="sk-ant-...">
     <p class="hint">Калит: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com → API keys</a></p>
@@ -147,9 +148,9 @@ async function refresh() {
     if (s.tg) { $('tgA').classList.add('hidden'); }
     const parts = [];
     parts.push(s.gapi ? '✓ Gapi уланган' + (s.balance != null ? ` (баланс ${s.balance} g)` : '') : '• Gapi токени керак');
-    parts.push(s.claude ? '✓ Claude уланган (' + s.model + ')' : '• Claude калити керак');
+    parts.push(s.claude ? '✓ Claude уланган (' + s.model + ')' : '• Claude\'сиз режим: тайёр жумлалар билан');
     parts.push(s.tg ? '✓ Telegram: ' + s.tg_name : '• Telegram\'га кириш керак');
-    if (s.gapi && s.claude && s.tg) parts.push(s.in_call ? '📞 Ҳозир суҳбат кетяпти' : '✓ Малика тайёр: қўнғироқларни кутяпти');
+    if (s.gapi && s.tg) parts.push(s.in_call ? '📞 Ҳозир суҳбат кетяпти' : '✓ Малика тайёр: қўнғироқларни кутяпти');
     $('state').innerHTML = parts.map(p => `<div>${p.replace(/</g,'&lt;')}</div>`).join('');
     $('log').textContent = (s.log || []).join('\n');
   } catch (e) { $('state').textContent = 'Малика дастури жавоб бермаяпти: қора ойна ёпилган бўлиши мумкин. Malika.bat ни қайта очинг.'; }

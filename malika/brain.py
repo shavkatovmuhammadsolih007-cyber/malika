@@ -91,3 +91,28 @@ class Brain:
                 log.warning("Claude рад этди")
         if buf.strip():
             yield buf.strip()
+
+
+_DONE_WORDS = ("xayr", "bo'ldi", "boldi", "yo'q", "yoq", "kerak emas", "hammasi shu",
+               "нет", "всё", "все", "до свидания", "пока")
+
+
+class ScriptBrain:
+    """Claude калитисиз вақтинча режим: тайёр жумлалар билан хабар қабул қилади."""
+
+    def __init__(self, owner: str):
+        self.owner = owner
+
+    def greeting(self) -> str:
+        return (f"Assalomu alaykum! Men Malika, {self.owner}ning yordamchisiman. "
+                "U hozir band. Ismingiz va nima deb yetkazishimni ayting.")
+
+    async def sentences(self, messages: list[dict]):
+        users = [m["content"] for m in messages if m["role"] == "user"][1:]
+        last = (users[-1] if users else "").lower()
+        if len(users) >= 4 or (len(users) >= 2 and any(w in last for w in _DONE_WORDS)):
+            yield f"Rahmat, hammasini {self.owner}ga yetkazaman. Xayr! {END_TAG}"
+        elif len(users) == 1:
+            yield "Rahmat, yozib oldim. Yana nima deb yetkazay?"
+        else:
+            yield "Tushunarli, yozib oldim. Yana biror gap bormi?"

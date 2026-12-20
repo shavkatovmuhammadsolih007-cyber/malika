@@ -7,7 +7,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from malika import call as C  # noqa: E402
-from malika.brain import END_TAG  # noqa: E402
+from malika.brain import END_TAG, ScriptBrain  # noqa: E402
 from malika.gapi import BalanceExhausted  # noqa: E402
 
 SILENCE = b"\x00\x00" * 480
@@ -106,6 +106,11 @@ async def main():
     s, sent, hung = await run(FakeGapi(broke_after=1), FakeBrain(), turns=1)
     assert hung and s.closed, "баланс тугаса қўнғироқ ёпилиши керак"
     print("3 OK: баланс тугаса қўнғироқ ёпилади")
+
+    # 4) Claude калитисиз режим: тайёр жумлалар, 4-гапдан кейин хайрлашади.
+    s, sent, hung = await run(FakeGapi(), ScriptBrain("Ali"), turns=5)
+    assert hung and any("yozib oldim" in t for t in s.transcript), s.transcript
+    print("4 OK: Claude'сиз режим")
 
 
 if __name__ == "__main__":

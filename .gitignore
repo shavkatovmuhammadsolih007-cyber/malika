@@ -2,3 +2,5 @@
 data/
 __pycache__/
 *.tar.gz
+# Shaxsiy sotuv skripti (telefon raqami bor) — ochiq repoga yuklanmaydi
+MENING_SOTUV_PROMPTIM.md

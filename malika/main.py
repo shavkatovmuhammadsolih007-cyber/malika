@@ -205,8 +205,20 @@ def _human(e: Exception) -> str:
     }.get(n, f"Хато: {n}")
 
 
+def _fine_timer():
+    """Windows соати одатда 15.6 мс қадам билан юради: овоз 10 мс бўлакларда кетгани
+    учун узилиб эшитилади. 1 мс аниқликни ёқамиз (Linux'да кераги йўқ)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception:
+            pass
+
+
 def main():
     setup_logging()
+    _fine_timer()
     m = Malika()
     app = web.Application()
     app.on_startup.append(m.startup)

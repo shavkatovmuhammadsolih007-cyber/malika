@@ -179,7 +179,11 @@ class CallSession:
                 if job is None:
                     return
                 sentence, fut = job
+                waited = time.monotonic()
                 pcm = await fut
+                if said and self._play_q.empty():
+                    log.info("Гаплар орасида тўхталиш: кейинги гап овози %.1f с кечикди",
+                             time.monotonic() - waited)
                 if not said:
                     log.info("Малика жавоб бера бошлади: одам гапи тугагандан %.1f с кейин",
                              time.monotonic() - self._t0 + END_SILENCE_MS / 1000)
@@ -259,13 +263,17 @@ class CallSession:
             self._play_q.put_nowait(chunk)
 
     async def _player(self):
-        """Ҳар 10 мс да битта кадр юборади (аниқ вақт билан)."""
+        """Овозни реал вақт тезлигида юборади: ҳар 10 мс га битта кадр.
+        Соат кечикса (Windows'да уйғониш 15 мс гача), орқада қолган кадрларни дарҳол
+        юбориб қувиб етамиз — овоз секинлашмайди ва узилмайди."""
+        LEAD = 0.03  # 30 мс олдиндан юбориб турамиз (кичик захира)
         next_t = time.monotonic()
         while True:
-            chunk = await self._play_q.get()
-            now = time.monotonic()
-            if next_t < now - 0.05:
-                next_t = now
+            if self._play_q.empty():
+                chunk = await self._play_q.get()
+                next_t = max(next_t, time.monotonic())   # жимликдан кейин — янгидан
+            else:
+                chunk = self._play_q.get_nowait()
             try:
                 await self._send_pcm(chunk)
             except Exception as e:
@@ -273,7 +281,7 @@ class CallSession:
             finally:
                 self._play_q.task_done()
             next_t += FRAME_MS / 1000
-            delay = next_t - time.monotonic()
+            delay = next_t - LEAD - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
 

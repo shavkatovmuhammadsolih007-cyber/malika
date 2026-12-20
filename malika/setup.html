@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Малика — созлаш</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --acc:#1f6f5c; --bad:#b3261e; --line:#e3e1dc; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#21211f; --ink:#ecebe7; --mute:#a3a29c; --acc:#5cc2a3; --bad:#f2827a; --line:#33332f; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:28px 16px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--mute); margin:0 0 22px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:16px; }
+  section h2 { font-size:17px; margin:0 0 10px; display:flex; gap:8px; align-items:center; }
+  .n { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--acc); color:#fff; font-size:14px; }
+  .done .n { background:var(--acc); } .done .n::after { content:""; }
+  label { display:block; font-size:14px; color:var(--mute); margin:12px 0 4px; }
+  input { width:100%; padding:11px 12px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
+  button { margin-top:14px; width:100%; padding:12px; font-size:16px; font-weight:600; border:0; border-radius:10px; background:var(--acc); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .hint { font-size:13px; color:var(--mute); margin-top:4px; }
+  .hint a { color:var(--acc); }
+  .msg { margin-top:10px; font-size:14px; min-height:1em; }
+  .msg.bad { color:var(--bad); } .msg.ok { color:var(--acc); }
+  .hidden { display:none; }
+  .status { font-size:15px; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:20px; font-size:13px; background:var(--line); }
+  .pill.on { background:var(--acc); color:#fff; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px; font-size:12px; white-space:pre-wrap; max-height:260px; overflow:auto; margin:10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Малика</h1>
+  <p class="sub">Telegram'ингизга келган қўнғироқларга ўзи жавоб берадиган ёрдамчи.</p>
+
+  <section id="s1">
+    <h2><span class="n">1</span> Калитлар</h2>
+    <label for="gapi">Gapi токени</label>
+    <input id="gapi" type="password" autocomplete="off" placeholder="console.gapi.uz → API tokenlar → Nusxalash">
+    <label for="akey">Claude API калити</label>
+    <input id="akey" type="password" autocomplete="off" placeholder="sk-ant-...">
+    <div class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> → API Keys → Create Key.</div>
+    <label for="apiid">Telegram api_id ва api_hash</label>
+    <input id="apiid" inputmode="numeric" autocomplete="off" placeholder="api_id (рақам)">
+    <input id="apihash" autocomplete="off" placeholder="api_hash" style="margin-top:8px">
+    <div class="hint"><a href="https://my.telegram.org/apps" target="_blank" rel="noopener">my.telegram.org</a> → телефон рақамингиз билан киринг → API development tools → истаган номни ёзиб, яратинг. App api_id ва App api_hash'ни шу ерга қўйинг.</div>
+    <label for="owner">Исмингиз (Малика сизни шундай атайди)</label>
+    <input id="owner" autocomplete="off" placeholder="Масалан: Aziz aka">
+    <button id="b1">Улаш</button>
+    <div class="msg" id="m1"></div>
+  </section>
+
+  <section id="s2">
+    <h2><span class="n">2</span> Telegram'га кириш</h2>
+    <div id="phoneBox">
+      <label for="phone">Телефон рақамингиз</label>
+      <input id="phone" type="tel" placeholder="+998901234567">
+      <button id="b2">Код юбориш</button>
+    </div>
+    <div id="codeBox" class="hidden">
+      <label for="code">Telegram юборган код</label>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="12345">
+      <div class="hint">Код Telegram иловангизга «Telegram» номли чатга келади. Уни ҳеч кимга айтманг.</div>
+      <button id="b3">Кириш</button>
+    </div>
+    <div id="pwBox" class="hidden">
+      <label for="pw">Икки босқичли текширув пароли</label>
+      <input id="pw" type="password" autocomplete="off">
+      <button id="b4">Кириш</button>
+    </div>
+    <div class="msg" id="m2"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">3</span> Ҳолат</h2>
+    <div class="status" id="st">Текширяпман…</div>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script>
+const KEY = location.hash.slice(1);
+const $ = id => document.getElementById(id);
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET",
+    headers: { "X-Key": KEY, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (r.status === 403) j.error = "Ҳавола нотўғри: уни бошидан охиригача тўлиқ очинг.";
+  return j;
+}
+function say(el, text, ok) { el.textContent = text || ""; el.className = "msg " + (ok ? "ok" : "bad"); }
+async function busy(btn, fn) { btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } }
+
+$("b1").onclick = () => busy($("b1"), async () => {
+  say($("m1"), "Текширяпман…", true);
+  const j = await api("/api/keys", { gapi_token: $("gapi").value, anthropic_key: $("akey").value,
+    api_id: $("apiid").value, api_hash: $("apihash").value, owner: $("owner").value });
+  if (j.ok) { say($("m1"), "Уланди. Gapi баланси: " + j.balance + " g.", true); $("gapi").value = ""; $("akey").value = ""; }
+  else say($("m1"), j.error || "Хато");
+  refresh();
+});
+$("b2").onclick = () => busy($("b2"), async () => {
+  const j = await api("/api/phone", { phone: $("phone").value });
+  if (j.ok) { $("phoneBox").classList.add("hidden"); $("codeBox").classList.remove("hidden"); say($("m2"), "Код юборилди.", true); }
+  else say($("m2"), j.error || "Хато");
+});
+$("b3").onclick = () => busy($("b3"), async () => {
+  const j = await api("/api/code", { code: $("code").value });
+  if (j.ok) { say($("m2"), "Кирдингиз!", true); $("codeBox").classList.add("hidden"); }
+  else if (j.need_password) { $("codeBox").classList.add("hidden"); $("pwBox").classList.remove("hidden"); say($("m2"), "Telegram паролингизни киритинг.", true); }
+  else say($("m2"), j.error || "Хато");
+  refresh();
+});
+$("b4").onclick = () => busy($("b4"), async () => {
+  const j = await api("/api/password", { password: $("pw").value });
+  if (j.ok) { say($("m2"), "Кирдингиз!", true); $("pwBox").classList.add("hidden"); $("pw").value = ""; }
+  else say($("m2"), j.error || "Хато");
+  refresh();
+});
+
+async function refresh() {
+  const s = await api("/api/status");
+  if (s.error) { $("st").textContent = s.error; return; }
+  if (s.owner && !$("owner").value) $("owner").value = s.owner;
+  if (s.telegram) { $("phoneBox").classList.add("hidden"); $("codeBox").classList.add("hidden"); $("pwBox").classList.add("hidden"); say($("m2"), "Telegram уланган.", true); }
+  if (s.keys) say($("m1"), $("m1").textContent || "Калитлар сақланган. Ўзгартириш учун қайта киритинг.", true);
+  const parts = [];
+  parts.push(s.running ? '<span class="pill on">Малика ишлаяпти</span>' : '<span class="pill">Малика ҳали ишламаяпти</span>');
+  if (s.balance !== null && s.balance !== undefined) parts.push("Gapi баланси: " + s.balance + " g");
+  if (s.model) parts.push("Мия: " + s.model);
+  $("st").innerHTML = parts.join(" &nbsp;·&nbsp; ");
+  $("log").textContent = (s.log || []).join("\n") || "Ҳали ёзув йўқ.";
+}
+refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

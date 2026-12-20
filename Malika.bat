@@ -6,7 +6,8 @@ set PYTHONUTF8=1
 title Malika
 
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
+rem Faqat Python 3.12, 3.13 yoki 3.14 mos keladi
+for %%V in (3.13 3.14 3.12) do if not defined PY py -%%V -c "pass" >nul 2>nul && set "PY=py -%%V"
 if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" set "PY="%LOCALAPPDATA%\Programs\Python\Python313\python.exe""
 if not defined PY (
   echo Python o'rnatilmoqda, biroz kuting...

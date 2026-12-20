@@ -11,7 +11,8 @@ import aiohttp
 from aiohttp import web
 
 from . import config
-from .brain import Brain, ClaudeCodeBrain, ScriptBrain, find_claude, pick_fastest_haiku
+from .brain import (Brain, ClaudeCodeBrain, ScriptBrain, find_claude, load_sales,
+                    pick_fastest_haiku, save_sales)
 from .gapi import Gapi, GapiError
 from .telegram import Telegram
 
@@ -42,12 +43,13 @@ class Malika:
         self.tg = Telegram(self)
         self.lock = asyncio.Lock()
 
-    def brain(self, owner: str):
+    def brain(self, owner: str, use_sales: bool = True):
+        """use_sales=False: дўстлар ва яқинлар (контактлар) учун оддий ёрдамчи."""
         if self.cfg.get("brain") == "claude_code":
-            return ClaudeCodeBrain(owner, str(config.DATA / "claude-code"))
+            return ClaudeCodeBrain(owner, str(config.DATA / "claude-code"), use_sales)
         if not (self.cfg.get("anthropic_key") and self.cfg.get("model")):
             return ScriptBrain(owner)  # Claude калити йўқ: вақтинча тайёр жумлалар билан
-        return Brain(self.cfg["anthropic_key"], self.cfg["model"], owner)
+        return Brain(self.cfg["anthropic_key"], self.cfg["model"], owner, use_sales)
 
     async def startup(self, _app):
         self.http = aiohttp.ClientSession()
@@ -110,8 +112,13 @@ class Malika:
             "model": "Claude Code обунаси" if self.cfg.get("brain") == "claude_code" else self.cfg.get("model"),
             "tg": self.tg.running, "tg_name": self.tg.me_name,
             "tg_api": bool(self.cfg.get("tg_api_id")),
-            "in_call": len(self.tg.sessions), "log": lines,
+            "in_call": len(self.tg.sessions), "log": lines, "sales": bool(load_sales()),
         })
+
+    async def sales(self, req):
+        if not self._ok_key(req):
+            return web.json_response({"error": "forbidden"}, status=403)
+        return web.json_response({"text": load_sales()})
 
     async def api(self, req):
         body = await req.json()
@@ -153,6 +160,13 @@ class Malika:
             self.cfg["brain"] = "claude_code"
             config.save(self.cfg)
             log.info("Claude Code обунаси орқали мия уланди")
+            return {"ok": True}
+        if action == "sales":
+            text = (b.get("text") or "").strip()
+            if len(text) > 20000:
+                raise ValueError("too long")
+            save_sales(text)
+            log.info("Сотув скрипти сақланди (%s белги)", len(text))
             return {"ok": True}
         if action == "tg_code":
             api_id = int(str(b.get("api_id", "")).strip())
@@ -199,6 +213,7 @@ def main():
     app.on_cleanup.append(m.cleanup)
     app.router.add_get("/", m.page)
     app.router.add_get("/api/status", m.status)
+    app.router.add_get("/api/sales", m.sales)
     app.router.add_post("/api/{action}", m.api)
     host = os.environ.get("MALIKA_HOST", "127.0.0.1")
     port = int(os.environ.get("MALIKA_PORT", "8080"))

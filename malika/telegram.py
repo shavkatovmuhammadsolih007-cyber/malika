@@ -98,7 +98,7 @@ class Telegram:
         if self.sessions:
             log.info("Бошқа суҳбат кетяпти, %s қўнғироғи олинмади", chat_id)
             return
-        gapi, brain = self.ctx.gapi, self.ctx.brain(self.me_name)
+        gapi = self.ctx.gapi
         if gapi is None:
             log.warning("Gapi токени йўқ — қўнғироқ олинмади")
             return
@@ -111,12 +111,16 @@ class Telegram:
             log.error("Gapi текширувида хато, қўнғироқ олинмади: %s", e)
             return
         caller = str(chat_id)
+        is_contact = False
         try:
             u = await self.client.get_users(chat_id)
             caller = " ".join(x for x in [u.first_name, u.last_name] if x) or caller
+            is_contact = bool(getattr(u, "is_contact", False))
         except Exception:
             pass
-        log.info("Кирувчи қўнғироқ: %s", caller)
+        # Дўстлар ва яқинлар (Telegram контактлари) билан — ҳар доимгидек, сотувсиз.
+        brain = self.ctx.brain(self.me_name, use_sales=not is_contact)
+        log.info("Кирувчи қўнғироқ: %s (%s)", caller, "контакт" if is_contact else "янги одам")
         try:
             await self.calls.play(chat_id, MediaStream(ExternalMedia.AUDIO, AUDIO))
             await self.calls.record(chat_id, RecordStream(True, AUDIO))

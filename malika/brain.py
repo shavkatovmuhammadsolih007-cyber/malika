@@ -21,6 +21,69 @@ Qoidalar:
 
 GREETING = "Assalomu alaykum! Men Malika, {owner}ning yordamchisiman. U hozir band. Sizga qanday yordam bera olaman?"
 
+# ---------- Сотув скрипти (эгасининг анкета жавоблари) ----------
+SALES_FILE = "MENING_SOTUV_PROMPTIM.md"
+
+SALES_SYSTEM = """Sen Malika — {owner}ning ovozli sotuvchi yordamchisisan. Telegram qo'ng'irog'iga sen javob beryapsan.
+
+Qoidalar:
+- Faqat o'zbek tilida, lotin yozuvida gapir. Suhbatdosh ruscha gapirsa ham, sodda o'zbekcha javob ber.
+- Bu telefon suhbati: javobing ovoz bilan o'qiladi. Ko'pi bilan 2 ta qisqa gap. Ro'yxat, emoji, markdown ishlatma.
+- Faqat pastdagi «Sotuv ma'lumotlari»dagi faktlarga tayan. U yerda yo'q narsani o'ylab topma, taxmin qilma: «Buni aniqlashtirib, sizga aytamiz» de.
+- Chegirma taklif qilma, va'da va kafolat berma.
+- E'tiroz bo'lsa ham, faqat shu faktlar bilan muloyim sotishga harakat qil.
+- Maqsad: mijozning ismi, biznesi va qaysi video kerakligini bilib olish. Bilib olgach, «{owner}ga xabar beraman» de.
+- Sun'iy yordamchi ekaningni so'rashsa, yashirma.
+- Suhbat tugaganda xayrlash va javob oxiriga {end} deb yoz.
+
+Sotuv ma'lumotlari (egasining o'z so'zlari):
+{sales}
+"""
+
+
+def _sales_path():
+    from .config import DATA
+    return DATA / SALES_FILE
+
+
+def load_sales() -> str:
+    try:
+        return _sales_path().read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
+
+def save_sales(text: str):
+    import os
+    p = _sales_path()
+    p.write_text(text.strip() + "\n", encoding="utf-8")
+    os.chmod(p, 0o600)
+
+
+def _sales_greeting(sales: str, owner: str) -> str | None:
+    """Скриптда «## Салом» бўлими бўлса, ўша матн салом бўлади."""
+    m = re.search(r"^##\s*(Салом|Salom)\s*\n(.+?)(?=^##|\Z)", sales, re.M | re.S)
+    if not m:
+        return None
+    text = " ".join(line.strip("-• ").strip() for line in m.group(2).splitlines() if line.strip())
+    return text.replace("{owner}", owner) or None
+
+
+def build_system(owner: str, use_sales: bool = True) -> str:
+    sales = load_sales() if use_sales else ""
+    if sales:
+        return SALES_SYSTEM.format(owner=owner, end=END_TAG, sales=sales)
+    return SYSTEM_PROMPT.format(owner=owner, end=END_TAG)
+
+
+def build_greeting(owner: str, use_sales: bool = True) -> str:
+    sales = load_sales() if use_sales else ""
+    if sales:
+        g = _sales_greeting(sales, owner)
+        if g:
+            return g
+    return GREETING.format(owner=owner)
+
 _SENT_END = re.compile(r"(.+?[.!?…]+)(\s+|$)", re.S)
 
 
@@ -39,15 +102,16 @@ async def pick_fastest_haiku(api_key: str) -> str:
 
 
 class Brain:
-    def __init__(self, api_key: str, model: str, owner: str):
+    def __init__(self, api_key: str, model: str, owner: str, use_sales: bool = True):
         self.client = anthropic.AsyncAnthropic(api_key=api_key)
         self.model = model
         self.owner = owner
-        self.system = SYSTEM_PROMPT.format(owner=owner, end=END_TAG)
+        self.system = build_system(owner, use_sales)
+        self._greeting = build_greeting(owner, use_sales)
         self._no_thinking = True  # тезлик учун; модель рад этса — ўзгартирамиз
 
     def greeting(self) -> str:
-        return GREETING.format(owner=self.owner)
+        return self._greeting
 
     async def sentences(self, messages: list[dict]):
         """Claude жавобини оқим билан олади ва тайёр гапларни бирма-бир қайтаради."""
@@ -146,13 +210,14 @@ def find_claude() -> str | None:
 class ClaudeCodeBrain:
     TIMEOUT = 40
 
-    def __init__(self, owner: str, workdir: str):
+    def __init__(self, owner: str, workdir: str, use_sales: bool = True):
         self.owner = owner
-        self.system = SYSTEM_PROMPT.format(owner=owner, end=END_TAG)
+        self.system = build_system(owner, use_sales)
+        self._greeting = build_greeting(owner, use_sales)
         self.workdir = workdir
 
     def greeting(self) -> str:
-        return GREETING.format(owner=self.owner)
+        return self._greeting
 
     def _cmd(self, exe: str) -> list[str]:
         args = ["-p", "--model", "haiku", "--tools", "", "--disallowedTools", "mcp__*",

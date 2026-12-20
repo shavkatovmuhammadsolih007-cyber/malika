@@ -17,6 +17,7 @@
   .n { display:inline-grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--line); font-size:13px; }
   .done .n { background:var(--ok); color:#fff; }
   label { display:block; font-size:14px; color:var(--mute); margin:10px 0 4px; }
+  textarea { width:100%; padding:11px 12px; font:14px/1.45 system-ui, sans-serif; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); resize:vertical; }
   input { width:100%; padding:11px 12px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
   button { margin-top:12px; padding:11px 18px; font-size:16px; border:0; border-radius:10px; background:var(--acc); color:#fff; cursor:pointer; }
   button:disabled { opacity:.5; }
@@ -85,6 +86,14 @@
     <div class="msg" id="m3"></div>
   </section>
 
+  <section id="s4">
+    <h2><span class="n">4</span> Сотув скрипти <span class="hint">(ихтиёрий)</span></h2>
+    <p class="hint">Малика фақат шу ердаги фактлар асосида сотади. Бўш бўлса, оддий ёрдамчи бўлиб хабар қабул қилади.</p>
+    <textarea id="sales" rows="12" placeholder="MENING_SOTUV_PROMPTIM.md матнини шу ерга қўйинг"></textarea>
+    <button onclick="saveSales(this)">Сақлаш</button>
+    <div class="msg" id="m4"></div>
+  </section>
+
   <section>
     <h2>Ҳолат</h2>
     <div class="state" id="state">Юкланмоқда…</div>
@@ -127,6 +136,11 @@ async function saveGapi(b) {
   const j = await post('gapi', {token: $('gapi').value}, b, 'm1');
   if (j) { ok('m1', 'Уланди. Баланс: ' + j.balance + ' g'); $('gapi').value = ''; }
 }
+async function saveSales(b) {
+  const j = await post('sales', {text: $('sales').value}, b, 'm4');
+  if (j) ok('m4', $('sales').value.trim() ? 'Сақланди. Кейинги қўнғироқдан бошлаб Малика шу скрипт билан гаплашади.' : 'Скрипт ўчирилди.');
+}
+fetch('api/sales?k=' + encodeURIComponent(K)).then(r => r.json()).then(j => { if (j.text) $('sales').value = j.text; }).catch(() => {});
 async function useClaudeCode(b) {
   const j = await post('claude_code', {}, b, 'm2b');
   if (j) ok('m2b', 'Уланди: Малика Claude обунангиз орқали ўйлайди.');
@@ -162,6 +176,7 @@ async function refresh() {
     $('s1').classList.toggle('done', s.gapi);
     $('s2').classList.toggle('done', s.claude);
     $('s3').classList.toggle('done', s.tg);
+    $('s4').classList.toggle('done', s.sales);
     if (s.tg) { $('tgA').classList.add('hidden'); }
     const parts = [];
     parts.push(s.gapi ? '✓ Gapi уланган' + (s.balance != null ? ` (баланс ${s.balance} g)` : '') : '• Gapi токени керак');

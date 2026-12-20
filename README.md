@@ -6,6 +6,14 @@ Gapi билан эшитади, Claude (энг тез Haiku) билан ўйла
 
 ## Компьютерда ишлатиш (Windows 10 ёки 11)
 
+Энг осон йўл: PowerShell'ни очинг ва шу буйруқни юборинг. У эски Маликани тўхтатади, янгисини юклаб, ишга туширади (кейин янгилаш учун ҳам шу буйруқ):
+
+```powershell
+irm https://raw.githubusercontent.com/shavkatovmuhammadsolih007-cyber/malika/main/windows-install.ps1 | iex
+```
+
+Ёки қўлда:
+
 1. Шу ҳаволани очинг, ZIP файл юкланади: https://github.com/shavkatovmuhammadsolih007-cyber/malika/archive/refs/heads/main.zip
 2. ZIP устида ўнг тугмани босинг ва «Извлечь все» («Extract All»)ни танланг.
 3. Очилган папкадаги `Malika.bat`ни икки марта босинг. Windows «Windows защитил ваш компьютер» деса: «Подробнее» → «Выполнить в любом случае».

@@ -12,7 +12,7 @@ SYSTEM_PROMPT = """Sen Malika — {owner} ning ovozli yordamchisisan. Hozir {own
 
 Qoidalar:
 - Faqat o'zbek tilida, lotin yozuvida gapir. Suhbatdosh ruscha gapirsa ham, sodda o'zbekcha javob ber.
-- Bu telefon suhbati: javobing ovoz bilan o'qiladi. Qisqa gapir: 1–2 ta gap. Ro'yxat, belgilar, emoji, markdown ishlatma.
+- Bu telefon suhbati: javobing ovoz bilan o'qiladi. Qisqa, lekin to'liq gapir: 1–3 ta gap. Ro'yxat, belgilar, emoji, markdown ishlatma.
 - Iliq va xushmuomala bo'l. Kim qo'ng'iroq qilayotganini va nima deb yetkazish kerakligini bilib ol.
 - {owner} nomidan va'da berma, uchrashuv belgilama, pul yoki shaxsiy ma'lumot haqida qaror qilma. "Yetkazaman" de.
 - Sen sun'iy yordamchi ekaningni so'rashsa, yashirma.
@@ -28,7 +28,7 @@ SALES_SYSTEM = """Sen Malika — {owner}ning ovozli sotuvchi yordamchisisan. Tel
 
 Qoidalar:
 - Faqat o'zbek tilida, lotin yozuvida gapir. Suhbatdosh ruscha gapirsa ham, sodda o'zbekcha javob ber.
-- Bu telefon suhbati: javobing ovoz bilan o'qiladi. Ko'pi bilan 2 ta qisqa gap. Ro'yxat, emoji, markdown ishlatma.
+- Bu telefon suhbati: javobing ovoz bilan o'qiladi. Savolga to'liq javob ber, lekin qisqa: 1–3 ta gap. Ro'yxat, emoji, markdown ishlatma.
 - Faqat pastdagi «Sotuv ma'lumotlari»dagi faktlarga tayan. U yerda yo'q narsani o'ylab topma, taxmin qilma: «Buni aniqlashtirib, sizga aytamiz» de.
 - Chegirma taklif qilma, va'da va kafolat berma.
 - E'tiroz bo'lsa ham, faqat shu faktlar bilan muloyim sotishga harakat qil.
@@ -235,7 +235,7 @@ class ClaudeCodeBrain:
             who = "Malika" if m["role"] == "assistant" else "Qo'ng'iroq qiluvchi"
             lines.append(f"{who}: {m['content']}")
         return ("Telefon suhbati hozirgacha:\n" + "\n".join(lines) +
-                "\n\nMalikaning keyingi javobini yoz: faqat javob matni, ko'pi bilan 2 ta qisqa gap.")
+                "\n\nMalikaning keyingi javobini yoz: faqat javob matni, savolga to'liq, 1–3 ta qisqa gap.")
 
     async def _texts(self, prompt: str):
         import asyncio

@@ -50,10 +50,29 @@ class Malika:
         self.http = aiohttp.ClientSession()
         if self.cfg.get("gapi_token"):
             self.gapi = Gapi(self.cfg["gapi_token"], self.http)
-        try:
-            await self.tg.try_start()
-        except Exception:
-            log.exception("Telegram ишга тушмади (саҳифада қайта киринг)")
+        self._tg_task = asyncio.create_task(self._keep_telegram())
+
+    async def _keep_telegram(self):
+        """Сервер ёқилганда интернет кечикса ҳам, Telegram'га ўзи қайта уланади."""
+        delay = 5
+        while not self.tg.running:
+            if self.cfg.get("tg_api_id"):
+                try:
+                    async with self.lock:
+                        if await self.tg.try_start():
+                            return
+                    return  # сессия йўқ: саҳифада кириш керак
+                except Exception as e:
+                    log.warning("Telegram'га уланиб бўлмади, %s сониядан кейин яна: %s %s", delay, type(e).__name__, e)
+                    if self.tg.client is not None and self.tg.client.is_connected:
+                        try:
+                            await self.tg.client.disconnect()
+                        except Exception:
+                            pass
+            else:
+                return
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 120)
 
     async def cleanup(self, _app):
         if self.http:

@@ -27,6 +27,17 @@ curl -fsSL https://raw.githubusercontent.com/shavkatovmuhammadsolih007-cyber/mal
 - Claude жавоби оқим билан келади, гапларга бўлинади, ҳар гап алоҳида `POST /v1/tts` (malika, assistant, calm, wav, 48000) билан овоз қилинади.
 - Одам Малика гапираётганда гапирса, Малика тўхтайди ва тинглайди.
 - Бир вақтда битта суҳбат, энг кўпи 10 дақиқа.
+- Claude ёки Gapi хато берса, Малика «Kechirasiz, qaytarib ayta olasizmi?» дейди.
+- Сервер ёқилганда интернет кечикса, Telegram'га ўзи қайта уланади.
 - Gapi баланси тугаса: қўнғироқ олинмайди, журналга «Gapi баланси тугади» ёзилади.
 
 Калитлар фақат серверда, `/opt/malika/data/config.json` да (фақат egasi ўқий олади).
+
+## Синовлар
+
+Telegram, Gapi ва Claude'сиз ишлайди (пул сарфламайди):
+
+```bash
+python tests/test_split.py
+python tests/test_call.py
+```

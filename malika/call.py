@@ -22,6 +22,7 @@ MAX_UTTER_MS = 25000
 PREROLL_MS = 250
 BARGE_IN_MS = 450          # Малика гапираётганда одам шунча гапирса — тўхтайди
 MAX_CALL_SECONDS = 10 * 60
+FALLBACK = "Kechirasiz, yaxshi eshitmadim. Qaytarib ayta olasizmi?"
 
 
 class CallSession:
@@ -162,6 +163,8 @@ class CallSession:
         said: list[str] = []
         end = False
         tts_jobs: asyncio.Queue = asyncio.Queue()
+        tts_tasks: list[asyncio.Task] = []
+        failed = False
 
         async def speaker():
             while True:
@@ -183,7 +186,9 @@ class CallSession:
                 if not s:
                     continue
                 # Ҳар гапни алоҳида овоз қиламиз; кейингиси олдинроқ тайёрланади.
-                tts_jobs.put_nowait((s, asyncio.create_task(self.gapi.tts(s, RATE))))
+                t = asyncio.create_task(self.gapi.tts(s, RATE))
+                tts_tasks.append(t)
+                tts_jobs.put_nowait((s, t))
             tts_jobs.put_nowait(None)
             await sp
             await self._play_q.join()
@@ -192,12 +197,18 @@ class CallSession:
             await self._end_call("gapi_balance")
             return
         except asyncio.CancelledError:
-            sp.cancel()
             raise
         except Exception:
-            sp.cancel()
+            failed = True
             log.exception("жавоб хатоси")
         finally:
+            # Гап бўлинса ёки хато бўлса, ортиқча овоз қилишга пул сарфламаймиз.
+            sp.cancel()
+            for t in tts_tasks:
+                if not t.done():
+                    t.cancel()
+                elif not t.cancelled():
+                    t.exception()  # хатоси ўқилди: «never retrieved» огоҳлантириши бўлмайди
             if said:
                 reply = " ".join(said)
                 self.messages.append({"role": "assistant", "content": reply})
@@ -205,6 +216,10 @@ class CallSession:
             elif self.messages and self.messages[-1]["role"] == "user":
                 self.messages.append({"role": "assistant", "content": "..."})
             self._speaking = False
+        if failed and not said:
+            await self._say_text(FALLBACK)
+            self.messages[-1] = {"role": "assistant", "content": FALLBACK}
+            self.transcript.append(f"Malika: {FALLBACK}")
         if end:
             await self._end_call("xayr")
 
@@ -214,6 +229,9 @@ class CallSession:
         except BalanceExhausted:
             log.error("Gapi баланси тугади")
             await self._end_call("gapi_balance")
+            return
+        except Exception as e:
+            log.warning("tts хатоси: %s", e)
             return
         self._speaking = True
         await self._enqueue(pcm)

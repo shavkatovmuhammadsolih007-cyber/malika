@@ -1,0 +1,37 @@
+@echo off
+chcp 65001 >nul
+setlocal
+cd /d "%~dp0"
+set PYTHONUTF8=1
+title Malika
+
+set "PY="
+where py >nul 2>nul && set "PY=py -3"
+if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" set "PY="%LOCALAPPDATA%\Programs\Python\Python313\python.exe""
+if not defined PY (
+  echo Python o'rnatilmoqda, biroz kuting...
+  winget install -e --id Python.Python.3.13 --scope user --accept-package-agreements --accept-source-agreements
+  if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" set "PY="%LOCALAPPDATA%\Programs\Python\Python313\python.exe""
+)
+if not defined PY (
+  echo Python topilmadi. python.org saytidan Python 3.13 ni o'rnating va bu faylni qayta oching.
+  pause
+  exit /b 1
+)
+
+if not exist ".venv\Scripts\python.exe" (
+  echo Malika birinchi marta tayyorlanmoqda...
+  %PY% -m venv .venv || (pause & exit /b 1)
+)
+echo Kutubxonalar tekshirilmoqda...
+".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r requirements.txt || (pause & exit /b 1)
+
+echo.
+echo Malika ishga tushdi. Sozlash sahifasi brauzerda ochiladi.
+echo Bu oynani YOPMANG: yopsangiz, Malika ham to'xtaydi.
+echo.
+set MALIKA_OPEN=1
+".venv\Scripts\python.exe" -m malika.app
+echo.
+echo Malika to'xtadi.
+pause

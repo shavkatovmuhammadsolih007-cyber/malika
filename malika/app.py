@@ -36,7 +36,7 @@ class _Ring(logging.Handler):
 fmt = logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S")
 root = logging.getLogger()
 root.setLevel(logging.INFO)
-for h in (logging.StreamHandler(sys.stdout), logging.FileHandler(DATA / "malika.log"), _Ring()):
+for h in (logging.StreamHandler(sys.stdout), logging.FileHandler(DATA / "malika.log", encoding="utf-8"), _Ring()):
     h.setFormatter(fmt)
     root.addHandler(h)
 logging.getLogger("telethon").setLevel(logging.WARNING)
@@ -353,6 +353,11 @@ async def safe_start():
 
 
 async def on_startup(_):
+    if os.environ.get("MALIKA_OPEN"):
+        import webbrowser
+        port = int(os.environ.get("MALIKA_PORT", "8080"))
+        asyncio.get_running_loop().call_later(
+            2, webbrowser.open, f"http://127.0.0.1:{port}/#{KEY}")
     c = M.cfg
     if c.get("gapi_token") and c.get("anthropic_key") and await M.tg_authorized():
         asyncio.create_task(safe_start())

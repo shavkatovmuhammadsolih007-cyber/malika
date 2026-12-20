@@ -1,97 +1,93 @@
-"""Мия: Claude API. Модель номи эсдан эмас, GET /v1/models жавобидан олинади."""
+"""Мия: Claude API (энг тез Haiku). Модель номи /v1/models жавобидан олинади."""
 import logging
 import re
-from typing import AsyncIterator
 
 import anthropic
 
 log = logging.getLogger("malika.brain")
 
-SYSTEM = """Сен Малика, {owner} нинг овозли котибасисан. {owner} ҳозир телефонни ололмайди, \
-шунинг учун унинг Telegram'ига келган қўнғироққа сен жавоб беряпсан.
+END_TAG = "[XAYR]"
 
-Қоидалар:
-- Бу телефон суҳбати. Жуда қисқа гапир: 1-2 қисқа гап. Рўйхат, белги, эмодзи ишлатма.
-- Ўзбекча гапирган одамга ўзбек тилида, лотин ёзувида жавоб бер.
-- Русча гапирган одамга рус тилида, кирилл ёзувида жавоб бер. Овоздан ёзилган русча матн лотин ҳарфларида келади, уни тушуниб ол.
-- Рақам, сана ва телефонни сўз билан эмас, оддий ёзавер.
-- Ким қўнғироқ қилгани ва нима иши борлигини билиб ол, керак бўлса битта аниқловчи савол бер.
-- {owner} номидан ваъда берма, учрашув тайинлама, пул ёки шахсий маълумот ҳақида ҳеч нарса айтма.
-- Гапни {owner} га етказишингни айт. Суҳбат тугаса, хайрлаш.
-- Сенга келган матн овоздан ёзилган, унда хато бўлиши мумкин. Тушунмасанг, қайта сўра.
-{extra}"""
+SYSTEM_PROMPT = """Sen Malika — {owner} ning ovozli yordamchisisan. Hozir {owner} telefonni ko'tara olmaydi, shuning uchun Telegram qo'ng'irog'iga sen javob beryapsan.
 
-SUMMARY_PROMPT = (
-    "Юқоридаги қўнғироқни {owner} учун ўзбек тилида, кирилл ёзувида 2-4 гапда "
-    "қисқа хулоса қил: ким, нима иш билан, нима сўради, нима қилиш керак."
-)
+Qoidalar:
+- Faqat o'zbek tilida, lotin yozuvida gapir. Suhbatdosh ruscha gapirsa ham, sodda o'zbekcha javob ber.
+- Bu telefon suhbati: javobing ovoz bilan o'qiladi. Qisqa gapir: 1–2 ta gap. Ro'yxat, belgilar, emoji, markdown ishlatma.
+- Iliq va xushmuomala bo'l. Kim qo'ng'iroq qilayotganini va nima deb yetkazish kerakligini bilib ol.
+- {owner} nomidan va'da berma, uchrashuv belgilama, pul yoki shaxsiy ma'lumot haqida qaror qilma. "Yetkazaman" de.
+- Sen sun'iy yordamchi ekaningni so'rashsa, yashirma.
+- Suhbat tugaganda (xabar olindi yoki suhbatdosh xayrlashdi) xayrlashib, javob oxiriga {end} deb yoz.
+"""
 
-_SENTENCE_END = re.compile(r"(.+?[.!?…]+)\s+", re.S)
+GREETING = "Assalomu alaykum! Men Malika, {owner}ning yordamchisiman. U hozir band. Sizga qanday yordam bera olaman?"
+
+_SENT_END = re.compile(r"(.+?[.!?…]+)(\s+|$)", re.S)
 
 
-async def pick_haiku(client: anthropic.AsyncAnthropic) -> str:
-    """Энг янги Haiku моделини API'дан танлайди."""
-    models = []
-    async for m in client.models.list(limit=100):
+async def pick_fastest_haiku(api_key: str) -> str:
+    """Энг янги Haiku модели (created_at бўйича)."""
+    client = anthropic.AsyncAnthropic(api_key=api_key)
+    best = None
+    async for m in client.models.list():
         if "haiku" in m.id.lower():
-            models.append(m)
-    if not models:
-        raise RuntimeError("API'да Haiku модели топилмади")
-    models.sort(key=lambda m: m.created_at, reverse=True)
-    log.info("Мия модели: %s", models[0].id)
-    return models[0].id
+            if best is None or m.created_at > best.created_at:
+                best = m
+    await client.close()
+    if best is None:
+        raise RuntimeError("Бу калит учун Haiku модели топилмади")
+    return best.id
 
 
 class Brain:
-    def __init__(self, api_key: str, model: str, owner: str, extra: str = ""):
+    def __init__(self, api_key: str, model: str, owner: str):
         self.client = anthropic.AsyncAnthropic(api_key=api_key)
         self.model = model
-        self.owner = owner or "хўжайиним"
-        self.system = SYSTEM.format(owner=self.owner, extra=extra.strip())
+        self.owner = owner
+        self.system = SYSTEM_PROMPT.format(owner=owner, end=END_TAG)
+        self._no_thinking = True  # тезлик учун; модель рад этса — ўзгартирамиз
 
-    def _system_for(self, lang: str) -> str:
-        if lang == "ru":
-            return self.system + "\nОдам ҳозир русча гапиряпти: рус тилида, кирилл ёзувида жавоб бер."
-        return self.system + "\nОдам ҳозир ўзбекча гапиряпти: ўзбек тилида, лотин ёзувида жавоб бер."
+    def greeting(self) -> str:
+        return GREETING.format(owner=self.owner)
 
-    async def reply_sentences(self, history: list[dict], lang: str = "uz") -> AsyncIterator[str]:
-        """Жавобни гапма-гап беради: биринчи гап тайёр бўлиши билан овоз қилинади."""
+    async def sentences(self, messages: list[dict]):
+        """Claude жавобини оқим билан олади ва тайёр гапларни бирма-бир қайтаради."""
+        kwargs = dict(model=self.model, max_tokens=400, system=self.system, messages=messages,
+                      output_config={"effort": "low"})
+        if self._no_thinking:
+            kwargs["thinking"] = {"type": "disabled"}
+        try:
+            async for s in self._stream(kwargs):
+                yield s
+        except anthropic.BadRequestError as e:
+            if not self._no_thinking:
+                raise
+            log.info("thinking=disabled рад этилди, усиз уринамиз: %s", e)
+            self._no_thinking = False
+            kwargs.pop("thinking", None)
+            async for s in self._stream(kwargs):
+                yield s
+
+    async def _stream(self, kwargs):
         buf = ""
-        async with self.client.messages.stream(
-            model=self.model,
-            max_tokens=400,
-            system=self._system_for(lang),
-            output_config={"effort": "low"},
-            messages=history,
-        ) as stream:
-            async for chunk in stream.text_stream:
-                buf += chunk
+        async with self.client.messages.stream(**kwargs) as stream:
+            async for text in stream.text_stream:
+                buf += text
                 while True:
-                    m = _SENTENCE_END.match(buf)
-                    if not m:
+                    m = _SENT_END.match(buf)
+                    # Жуда қисқа бўлакларни (масалан «Ha.») кейингиси билан бирлаштирамиз.
+                    if not m or (len(m.group(1)) < 12 and m.end() == len(buf)):
                         break
-                    sent = m.group(1).strip()
+                    if len(m.group(1)) < 12:
+                        nxt = _SENT_END.match(buf, m.end())
+                        if not nxt:
+                            break
+                        yield buf[: nxt.end(1)].strip()
+                        buf = buf[nxt.end():]
+                        continue
+                    yield m.group(1).strip()
                     buf = buf[m.end():]
-                    if sent:
-                        yield sent
             final = await stream.get_final_message()
+            if final.stop_reason == "refusal":
+                log.warning("Claude рад этди")
         if buf.strip():
             yield buf.strip()
-        if final.stop_reason == "refusal":
-            log.warning("Claude жавоб беришни рад этди")
-
-    async def summary(self, history: list[dict]) -> str:
-        if not history:
-            return ""
-        msgs = history + [{"role": "user", "content": SUMMARY_PROMPT.format(owner=self.owner)}]
-        if len(msgs) >= 2 and msgs[-2]["role"] == "user":
-            # кетма-кет икки user хабари — бирлаштирамиз
-            msgs = history[:-1] + [{
-                "role": "user",
-                "content": history[-1]["content"] + "\n\n" + SUMMARY_PROMPT.format(owner=self.owner),
-            }]
-        r = await self.client.messages.create(
-            model=self.model, max_tokens=600, system=self.system,
-            output_config={"effort": "low"}, messages=msgs,
-        )
-        return "".join(b.text for b in r.content if b.type == "text").strip()

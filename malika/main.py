@@ -1,0 +1,170 @@
+"""Малика: созлаш саҳифаси + Telegram қўнғироқлари."""
+import asyncio
+import hmac
+import logging
+import logging.handlers
+import os
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+
+from . import config
+from .brain import Brain, pick_fastest_haiku
+from .gapi import Gapi, GapiError
+from .telegram import Telegram
+
+log = logging.getLogger("malika")
+PAGE = (Path(__file__).parent / "setup.html").read_text(encoding="utf-8")
+
+
+def setup_logging():
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    fh = logging.handlers.RotatingFileHandler(config.LOG_FILE, maxBytes=2_000_000, backupCount=3,
+                                              encoding="utf-8")
+    fh.setFormatter(fmt)
+    sh = logging.StreamHandler()
+    sh.setFormatter(fmt)
+    root.handlers = [fh, sh]
+    for noisy in ("pyrogram", "httpx", "httpx2", "anthropic", "aiohttp.access"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+class Malika:
+    def __init__(self):
+        self.cfg = config.load()
+        self.key = config.setup_key()
+        self.http: aiohttp.ClientSession | None = None
+        self.gapi: Gapi | None = None
+        self.tg = Telegram(self)
+        self.lock = asyncio.Lock()
+
+    def brain(self, owner: str) -> Brain | None:
+        if not (self.cfg.get("anthropic_key") and self.cfg.get("model")):
+            return None
+        return Brain(self.cfg["anthropic_key"], self.cfg["model"], owner)
+
+    async def startup(self, _app):
+        self.http = aiohttp.ClientSession()
+        if self.cfg.get("gapi_token"):
+            self.gapi = Gapi(self.cfg["gapi_token"], self.http)
+        try:
+            await self.tg.try_start()
+        except Exception:
+            log.exception("Telegram ишга тушмади (саҳифада қайта киринг)")
+
+    async def cleanup(self, _app):
+        if self.http:
+            await self.http.close()
+
+    # ---------- HTTP ----------
+    def _ok_key(self, req: web.Request, body: dict | None = None) -> bool:
+        k = req.query.get("k") or (body or {}).get("k") or ""
+        return hmac.compare_digest(k, self.key)
+
+    async def page(self, req):
+        if not self._ok_key(req):
+            return web.Response(status=403, text="Ҳавола нотўғри.")
+        return web.Response(text=PAGE, content_type="text/html")
+
+    async def status(self, req):
+        if not self._ok_key(req):
+            return web.json_response({"error": "forbidden"}, status=403)
+        balance = None
+        if self.gapi:
+            try:
+                balance = (await self.gapi.usage()).get("available_g")
+            except Exception:
+                balance = None
+        try:
+            lines = config.LOG_FILE.read_text(encoding="utf-8").splitlines()[-25:]
+        except FileNotFoundError:
+            lines = []
+        return web.json_response({
+            "gapi": bool(self.cfg.get("gapi_token")), "balance": balance,
+            "claude": bool(self.cfg.get("anthropic_key")), "model": self.cfg.get("model"),
+            "tg": self.tg.running, "tg_name": self.tg.me_name,
+            "tg_api": bool(self.cfg.get("tg_api_id")),
+            "in_call": len(self.tg.sessions), "log": lines,
+        })
+
+    async def api(self, req):
+        body = await req.json()
+        if not self._ok_key(req, body):
+            return web.json_response({"error": "forbidden"}, status=403)
+        action = req.match_info["action"]
+        async with self.lock:
+            try:
+                return web.json_response(await self._do(action, body))
+            except GapiError as e:
+                msg = "Токен нотўғри." if e.status == 401 else f"Gapi хатоси: {e.code}"
+                return web.json_response({"error": msg}, status=400)
+            except Exception as e:
+                log.warning("%s: %s", action, e)
+                return web.json_response({"error": _human(e)}, status=400)
+
+    async def _do(self, action: str, b: dict) -> dict:
+        if action == "gapi":
+            token = (b.get("token") or "").strip()
+            g = Gapi(token, self.http)
+            usage = await g.usage()
+            self.cfg["gapi_token"] = token
+            config.save(self.cfg)
+            self.gapi = g
+            log.info("Gapi токени сақланди, баланс %s g", usage.get("available_g"))
+            return {"ok": True, "balance": usage.get("available_g")}
+        if action == "claude":
+            key = (b.get("key") or "").strip()
+            model = await pick_fastest_haiku(key)
+            self.cfg.update(anthropic_key=key, model=model)
+            config.save(self.cfg)
+            log.info("Claude калити сақланди, модель %s", model)
+            return {"ok": True, "model": model}
+        if action == "tg_code":
+            api_id = int(str(b.get("api_id", "")).strip())
+            api_hash = (b.get("api_hash") or "").strip()
+            phone = (b.get("phone") or "").replace(" ", "").strip()
+            self.cfg.update(tg_api_id=api_id, tg_api_hash=api_hash)
+            config.save(self.cfg)
+            return {"ok": True, "state": await self.tg.send_code(api_id, api_hash, phone)}
+        if action == "tg_signin":
+            return {"ok": True, "state": await self.tg.sign_in(b.get("code", ""))}
+        if action == "tg_password":
+            return {"ok": True, "state": await self.tg.check_password(b.get("password", ""))}
+        raise ValueError("unknown action")
+
+
+def _human(e: Exception) -> str:
+    n = type(e).__name__
+    return {
+        "PhoneCodeInvalid": "Код нотўғри.",
+        "PhoneCodeExpired": "Код эскирди, қайта юборинг.",
+        "PasswordHashInvalid": "Пароль нотўғри.",
+        "PhoneNumberInvalid": "Телефон рақам нотўғри (+998... кўринишида ёзинг).",
+        "ApiIdInvalid": "api_id ёки api_hash нотўғри.",
+        "AuthenticationError": "Claude калити нотўғри.",
+        "PermissionDeniedError": "Claude калитида рухсат йўқ.",
+        "FloodWait": "Telegram кутишни сўради, бироздан кейин уриниб кўринг.",
+        "ValueError": "Маълумот нотўғри тўлдирилган.",
+    }.get(n, f"Хато: {n}")
+
+
+def main():
+    setup_logging()
+    m = Malika()
+    app = web.Application()
+    app.on_startup.append(m.startup)
+    app.on_cleanup.append(m.cleanup)
+    app.router.add_get("/", m.page)
+    app.router.add_get("/api/status", m.status)
+    app.router.add_post("/api/{action}", m.api)
+    host = os.environ.get("MALIKA_HOST", "127.0.0.1")
+    port = int(os.environ.get("MALIKA_PORT", "8080"))
+    log.info("Созлаш саҳифаси ишга тушди: %s:%s (калит: data/setup_key)", host, port)
+    web.run_app(app, host=host, port=port, print=None, access_log=None)
+
+
+if __name__ == "__main__":
+    main()

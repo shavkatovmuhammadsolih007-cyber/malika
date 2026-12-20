@@ -134,12 +134,17 @@ class Malika:
         me = await self.tg.get_me()
         log.info("Малика ишга тушди. Telegram: %s. Қўнғироқ кутяпман.", me.first_name)
 
-    async def _load_greeting(self):
+    async def greeting_file(self, gapi: Gapi) -> Path:
+        """Салом овози: бир марта яратилади, кейин файлдан олинади (пул кетмайди)."""
         text = GREETING.format(owner=self.cfg.get("owner") or "xo'jayinim")
         f = DATA / f"greeting_{hashlib.sha1(text.encode()).hexdigest()[:10]}.wav"
+        if not f.exists():
+            f.write_bytes(await gapi.tts(text, RATE))
+        return f
+
+    async def _load_greeting(self):
         try:
-            if not f.exists():
-                f.write_bytes(await self.gapi.tts(text, RATE))
+            f = await self.greeting_file(self.gapi)
             self.greeting_pcm = wav_to_call_pcm(f.read_bytes())
         except GapiError as e:
             log.warning("Саломни овоз қилиб бўлмади: %s", e)
@@ -345,6 +350,22 @@ async def send_password(request):
     return web.json_response({"ok": True})
 
 
+async def voice(_):
+    if not M.cfg.get("gapi_token"):
+        return err("Аввал Gapi токенини қўйинг")
+    g = M.gapi or Gapi(M.cfg["gapi_token"])
+    try:
+        f = await M.greeting_file(g)
+    except GapiError as e:
+        if isinstance(e, BalanceEmpty):
+            return err("Gapi баланси тугади")
+        return err("Gapi токени нотўғри" if e.status == 401 else f"Gapi хатоси: {e.code}")
+    finally:
+        if g is not M.gapi:
+            await g.close()
+    return web.FileResponse(f, headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"})
+
+
 async def safe_start():
     try:
         await M.start_bot()
@@ -367,7 +388,8 @@ def main():
     app = web.Application(middlewares=[guard])
     app.add_routes([web.get("/", index), web.get("/api/status", status),
                     web.post("/api/keys", save_keys), web.post("/api/phone", send_phone),
-                    web.post("/api/code", send_code), web.post("/api/password", send_password)])
+                    web.post("/api/code", send_code), web.post("/api/password", send_password),
+                    web.get("/api/voice", voice)])
     app.on_startup.append(on_startup)
     host = os.environ.get("MALIKA_HOST", "127.0.0.1")
     port = int(os.environ.get("MALIKA_PORT", "8080"))

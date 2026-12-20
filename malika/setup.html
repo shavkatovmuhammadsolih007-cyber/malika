@@ -51,6 +51,8 @@
     <input id="owner" autocomplete="off" placeholder="Масалан: Aziz aka">
     <button id="b1">Улаш</button>
     <div class="msg" id="m1"></div>
+    <button id="bv" class="hidden" style="background:transparent;color:var(--acc);border:1px solid var(--acc)">▶ Малика овозини эшитиш</button>
+    <div class="msg" id="mv"></div>
   </section>
 
   <section id="s2">
@@ -121,11 +123,21 @@ $("b4").onclick = () => busy($("b4"), async () => {
   refresh();
 });
 
+$("bv").onclick = () => busy($("bv"), async () => {
+  say($("mv"), "Тайёрлаяпман…", true);
+  const r = await fetch("/api/voice", { headers: { "X-Key": KEY } });
+  if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} say($("mv"), j.error || "Хато"); return; }
+  const url = URL.createObjectURL(await r.blob());
+  await new Audio(url).play();
+  say($("mv"), "Малика қўнғироқни шундай бошлайди.", true);
+});
+
 async function refresh() {
   const s = await api("/api/status");
   if (s.error) { $("st").textContent = s.error; return; }
   if (s.owner && !$("owner").value) $("owner").value = s.owner;
   if (s.telegram) { $("phoneBox").classList.add("hidden"); $("codeBox").classList.add("hidden"); $("pwBox").classList.add("hidden"); say($("m2"), "Telegram уланган.", true); }
+  if (s.keys) $("bv").classList.remove("hidden");
   if (s.keys) say($("m1"), $("m1").textContent || "Калитлар сақланган. Ўзгартириш учун қайта киритинг.", true);
   const parts = [];
   parts.push(s.running ? '<span class="pill on">Малика ишлаяпти</span>' : '<span class="pill">Малика ҳали ишламаяпти</span>');

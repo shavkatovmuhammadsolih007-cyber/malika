@@ -92,6 +92,26 @@ class Telegram:
         self.me_name = me.first_name or "egasi"
         self.running = True
         log.info("Telegram уланди: %s. Малика қўнғироқларни кутяпти.", self.me_name)
+        asyncio.create_task(self.warm_up())
+
+    async def warm_up(self):
+        """Саломни олдиндан овоз қилиб қўямиз: қўнғироқда дарҳол янграйди."""
+        gapi = self.ctx.gapi
+        if gapi is None or not self.me_name:
+            return
+        from .call import FALLBACK
+        for use_sales in (True, False):
+            try:
+                await gapi.tts_cached(self.ctx.brain(self.me_name, use_sales=use_sales).greeting(),
+                                      48000)
+            except Exception as e:
+                log.warning("Саломни олдиндан тайёрлаб бўлмади: %s", e)
+                return
+        try:
+            await gapi.tts_cached(FALLBACK, 48000)
+        except Exception:
+            pass
+        log.info("Салом олдиндан тайёр — қўнғироқда дарҳол янграйди")
 
     async def _on_incoming(self, _, update: ChatUpdate):
         chat_id = update.chat_id

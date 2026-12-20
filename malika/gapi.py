@@ -135,6 +135,20 @@ class Gapi:
         except Exception as e:  # тармоқ хатоси қўнғироқни бузмасин
             log.warning("аудиони ўчириш хатоси job=%s: %s", job_id, e)
 
+    async def tts_cached(self, text: str, sample_rate: int = 48000) -> bytes:
+        """Доимий гаплар (салом, «qaytarib ayting») учун: бир марта овоз қилиб,
+        дискда сақлаймиз — кейинги қўнғироқларда дарҳол янграйди."""
+        import hashlib
+        from .config import DATA
+        d = DATA / "tts_cache"
+        d.mkdir(exist_ok=True)
+        f = d / (hashlib.sha256(f"{sample_rate}|{text}".encode()).hexdigest()[:24] + ".pcm")
+        if f.exists():
+            return f.read_bytes()
+        pcm = await self.tts(text, sample_rate)
+        f.write_bytes(pcm)
+        return pcm
+
     async def tts(self, text: str, sample_rate: int = 48000) -> bytes:
         """Матн -> моно 16-бит PCM (sample_rate частотада). Овоз: malika."""
         body = {

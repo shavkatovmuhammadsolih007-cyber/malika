@@ -16,7 +16,7 @@ FRAME_MS = 10
 FRAME_BYTES = RATE * 2 * FRAME_MS // 1000  # 960 байт: 10 мс, 48 кГц, моно, 16 бит
 
 START_VOICED_MS = 120      # шунча овоз бўлса — гап бошланди
-END_SILENCE_MS = 750       # шунча жимлик бўлса — гап тугади
+END_SILENCE_MS = 550       # шунча жимлик бўлса — гап тугади
 MIN_UTTER_MS = 350         # бундан қисқа шовқинни ташлаймиз
 MAX_UTTER_MS = 25000
 PREROLL_MS = 250
@@ -56,13 +56,14 @@ class CallSession:
         self._utter_q: asyncio.Queue = asyncio.Queue()
         self._tasks: list[asyncio.Task] = []
         self._hangup_after_play = False
+        self._t0 = time.monotonic()
 
     # ---------- ишга тушириш / тўхтатиш ----------
     def start(self):
         self._tasks = [asyncio.create_task(self._player()),
                        asyncio.create_task(self._turns()),
                        asyncio.create_task(self._watchdog())]
-        self._turn_task = asyncio.create_task(self._say_text(self.brain.greeting()))
+        self._turn_task = asyncio.create_task(self._say_text(self.brain.greeting(), cached=True))
         self.messages.append({"role": "user", "content": "(qo'ng'iroq boshlandi)"})
         self.messages.append({"role": "assistant", "content": self.brain.greeting()})
         self.transcript.append(f"Malika: {self.brain.greeting()}")
@@ -148,6 +149,7 @@ class CallSession:
             self._turn_task = asyncio.create_task(self._turn(pcm))
 
     async def _turn(self, pcm48: bytes):
+        self._t0 = time.monotonic()
         try:
             text, lang = await self.gapi.transcribe(downsample_48k_to_16k(pcm48))
         except BalanceExhausted:
@@ -159,7 +161,7 @@ class CallSession:
             return
         if not text:
             return
-        log.info("Одам (%s): %s", lang, text)
+        log.info("Одам (%s): %s  [матнга %.1f с]", lang, text, time.monotonic() - self._t0)
         self.transcript.append(f"{self.caller}: {text}")
         self.messages.append({"role": "user", "content": text})
         await self._reply()
@@ -178,6 +180,9 @@ class CallSession:
                     return
                 sentence, fut = job
                 pcm = await fut
+                if not said:
+                    log.info("Малика жавоб бера бошлади: одам гапи тугагандан %.1f с кейин",
+                             time.monotonic() - self._t0 + END_SILENCE_MS / 1000)
                 self._speaking = True
                 await self._enqueue(pcm)
                 said.append(sentence)
@@ -223,15 +228,16 @@ class CallSession:
                 self.messages.append({"role": "assistant", "content": "..."})
             self._speaking = False
         if failed and not said:
-            await self._say_text(FALLBACK)
+            await self._say_text(FALLBACK, cached=True)
             self.messages[-1] = {"role": "assistant", "content": FALLBACK}
             self.transcript.append(f"Malika: {FALLBACK}")
         if end:
             await self._end_call("xayr")
 
-    async def _say_text(self, text: str):
+    async def _say_text(self, text: str, cached: bool = False):
         try:
-            pcm = await self.gapi.tts(text, RATE)
+            tts = getattr(self.gapi, "tts_cached", None) if cached else None
+            pcm = await (tts or self.gapi.tts)(text, RATE)
         except BalanceExhausted:
             log.error("Gapi баланси тугади")
             await self._end_call("gapi_balance")

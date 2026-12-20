@@ -4,6 +4,7 @@ import hmac
 import logging
 import logging.handlers
 import os
+import webbrowser
 from pathlib import Path
 
 import aiohttp
@@ -182,6 +183,14 @@ def main():
     host = os.environ.get("MALIKA_HOST", "127.0.0.1")
     port = int(os.environ.get("MALIKA_PORT", "8080"))
     log.info("Созлаш саҳифаси ишга тушди: %s:%s (калит: data/setup_key)", host, port)
+    link = f"http://127.0.0.1:{port}/?k={m.key}"
+    if os.environ.get("MALIKA_OPEN") == "1":
+        # Компьютерда (Windows): ҳаволани кўрсатамиз ва браузерда ўзи очамиз.
+        print(f"\nSozlash sahifasi: {link}\n", flush=True)
+
+        async def open_browser(_app):
+            asyncio.get_running_loop().call_later(1.5, webbrowser.open, link)
+        app.on_startup.append(open_browser)
     web.run_app(app, host=host, port=port, print=None, access_log=None)
 
 

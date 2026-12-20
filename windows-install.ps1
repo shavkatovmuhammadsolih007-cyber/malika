@@ -14,15 +14,17 @@ Start-Sleep -Seconds 1
 
 Write-Host "2/4 Yangi Malika yuklanmoqda..."
 $dir = Join-Path $HOME 'Malika'
-$zip = Join-Path $env:TEMP 'malika-main.zip'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# ZIP'ни TEMP'га эмас, Malika папкасига ёзамиз: кирилл исмли фойдаланувчида
+# TEMP йўли қисқа (9380~1) кўринишда келиб, топилмай қолиши мумкин.
+$zip = Join-Path $dir 'malika-main.zip'
 Invoke-WebRequest 'https://github.com/shavkatovmuhammadsolih007-cyber/malika/archive/refs/heads/main.zip' -OutFile $zip -UseBasicParsing
 
 Write-Host "3/4 Fayllar ochilmoqda: $dir"
-New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # Kalitlar (data) va kutubxonalar (.venv) saqlanib qoladi, kod yangilanadi.
-Expand-Archive -Path $zip -DestinationPath $dir -Force
+Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
 $app = Join-Path $dir 'malika-main'
-Remove-Item $zip -Force
+Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
 
 Write-Host "4/4 Malika ishga tushirilmoqda..."
 Start-Process -FilePath (Join-Path $app 'Malika.bat') -WorkingDirectory $app

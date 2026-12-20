@@ -20,7 +20,8 @@ END_SILENCE_MS = 750       # шунча жимлик бўлса — гап ту�
 MIN_UTTER_MS = 350         # бундан қисқа шовқинни ташлаймиз
 MAX_UTTER_MS = 25000
 PREROLL_MS = 250
-BARGE_IN_MS = 450          # Малика гапираётганда одам шунча гапирса — тўхтайди
+BARGE_IN_MS = 1200         # Малика гапираётганда одам шунча гапирса — тўхтайди
+                           # («Алло» каби қисқа сўз Маликани тўхтатмайди)
 MAX_CALL_SECONDS = 10 * 60
 FALLBACK = "Kechirasiz, yaxshi eshitmadim. Qaytarib ayta olasizmi?"
 
@@ -134,12 +135,16 @@ class CallSession:
     async def _turns(self):
         while True:
             pcm = await self._utter_q.get()
+            # Малика жавоб тайёрлаётган ёки гапираётган бўлса, уни бузмаймиз:
+            # тугашини кутамиз (бўлиш фақат узоқ гапда — _interrupt).
             if self._turn_task and not self._turn_task.done():
-                self._turn_task.cancel()
                 try:
                     await self._turn_task
                 except BaseException:
                     pass
+            # Шу орада одам яна гапирган бўлса, ҳаммасини битта гап қиламиз.
+            while not self._utter_q.empty():
+                pcm += self._utter_q.get_nowait()
             self._turn_task = asyncio.create_task(self._turn(pcm))
 
     async def _turn(self, pcm48: bytes):
@@ -211,6 +216,7 @@ class CallSession:
                     t.exception()  # хатоси ўқилди: «never retrieved» огоҳлантириши бўлмайди
             if said:
                 reply = " ".join(said)
+                log.info("Малика: %s", reply)
                 self.messages.append({"role": "assistant", "content": reply})
                 self.transcript.append(f"Malika: {reply}")
             elif self.messages and self.messages[-1]["role"] == "user":
@@ -233,6 +239,7 @@ class CallSession:
         except Exception as e:
             log.warning("tts хатоси: %s", e)
             return
+        log.info("Малика: %s", text)
         self._speaking = True
         await self._enqueue(pcm)
         await self._play_q.join()

@@ -157,5 +157,6 @@ class Telegram:
         text = f"📞 Malika: {s.caller} bilan suhbat\n\n" + "\n".join(lines)
         try:
             await self.client.send_message("me", text[:4000])
+            log.info("Суҳбат матни Telegram «Избранное»га юборилди")
         except Exception as e:
             log.warning("Хулосани юбориб бўлмади: %s", e)

@@ -25,6 +25,9 @@
   .hint { font-size:14px; color:var(--mute); margin:4px 0 0; }
   .hint a { color:var(--acc); }
   .hidden { display:none; }
+  h3.opt { font-size:15px; margin:16px 0 4px; }
+  ol.hint { padding-left:20px; }
+  code { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:1px 5px; font-size:13px; user-select:all; }
   pre { white-space:pre-wrap; font-size:12px; color:var(--mute); max-height:220px; overflow:auto; margin:0; }
   .state { font-size:15px; }
 </style>
@@ -43,11 +46,21 @@
   </section>
 
   <section id="s2">
-    <h2><span class="n">2</span> Claude калити <span class="hint">(ихтиёрий)</span></h2>
-    <p class="hint">Калитсиз ҳам ишлайди: Малика тайёр жумлалар билан хабар қабул қилади. Калит қўйсангиз, ўзи ўйлаб гаплашади.</p>
+    <h2><span class="n">2</span> Claude (ақлли мия)</h2>
+    <p class="hint">Буни ўтказиб юборсангиз ҳам Малика ишлайди: тайёр жумлалар билан хабар қабул қилади.</p>
+
+    <h3 class="opt">А) Claude обунангиз орқали (Claude Code)</h3>
+    <ol class="hint">
+      <li>Шу компьютерда PowerShell'ни очинг ва ёзинг:<br><code>irm https://claude.ai/install.ps1 | iex</code></li>
+      <li>Кейин PowerShell'да <code>claude</code> деб ёзинг ва Claude аккаунтингиз билан киринг. Кириб бўлгач, ойнани ёпишингиз мумкин.</li>
+      <li>Шу тугмани босинг:</li>
+    </ol>
+    <button onclick="useClaudeCode(this)">Claude Code орқали улаш</button>
+    <div class="msg" id="m2b"></div>
+
+    <h3 class="opt">Б) Ёки API калити (console.anthropic.com)</h3>
     <label for="claude">Anthropic API калити</label>
     <input id="claude" type="password" autocomplete="off" placeholder="sk-ant-...">
-    <p class="hint">Калит: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com → API keys</a></p>
     <button onclick="saveClaude(this)">Улаш</button>
     <div class="msg" id="m2"></div>
   </section>
@@ -113,6 +126,10 @@ function ok(out, text) { $(out).className = 'msg ok'; $(out).textContent = text;
 async function saveGapi(b) {
   const j = await post('gapi', {token: $('gapi').value}, b, 'm1');
   if (j) { ok('m1', 'Уланди. Баланс: ' + j.balance + ' g'); $('gapi').value = ''; }
+}
+async function useClaudeCode(b) {
+  const j = await post('claude_code', {}, b, 'm2b');
+  if (j) ok('m2b', 'Уланди: Малика Claude обунангиз орқали ўйлайди.');
 }
 async function saveClaude(b) {
   const j = await post('claude', {key: $('claude').value}, b, 'm2');

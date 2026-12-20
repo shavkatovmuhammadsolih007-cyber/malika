@@ -11,7 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from . import config
-from .brain import Brain, ScriptBrain, pick_fastest_haiku
+from .brain import Brain, ClaudeCodeBrain, ScriptBrain, find_claude, pick_fastest_haiku
 from .gapi import Gapi, GapiError
 from .telegram import Telegram
 
@@ -43,6 +43,8 @@ class Malika:
         self.lock = asyncio.Lock()
 
     def brain(self, owner: str):
+        if self.cfg.get("brain") == "claude_code":
+            return ClaudeCodeBrain(owner, str(config.DATA / "claude-code"))
         if not (self.cfg.get("anthropic_key") and self.cfg.get("model")):
             return ScriptBrain(owner)  # Claude калити йўқ: вақтинча тайёр жумлалар билан
         return Brain(self.cfg["anthropic_key"], self.cfg["model"], owner)
@@ -104,7 +106,8 @@ class Malika:
             lines = []
         return web.json_response({
             "gapi": bool(self.cfg.get("gapi_token")), "balance": balance,
-            "claude": bool(self.cfg.get("anthropic_key")), "model": self.cfg.get("model"),
+            "claude": bool(self.cfg.get("anthropic_key")) or self.cfg.get("brain") == "claude_code",
+            "model": "Claude Code обунаси" if self.cfg.get("brain") == "claude_code" else self.cfg.get("model"),
             "tg": self.tg.running, "tg_name": self.tg.me_name,
             "tg_api": bool(self.cfg.get("tg_api_id")),
             "in_call": len(self.tg.sessions), "log": lines,
@@ -138,10 +141,19 @@ class Malika:
         if action == "claude":
             key = (b.get("key") or "").strip()
             model = await pick_fastest_haiku(key)
-            self.cfg.update(anthropic_key=key, model=model)
+            self.cfg.update(anthropic_key=key, model=model, brain="api")
             config.save(self.cfg)
             log.info("Claude калити сақланди, модель %s", model)
             return {"ok": True, "model": model}
+        if action == "claude_code":
+            if not find_claude():
+                raise ClaudeCodeMissing()
+            b = ClaudeCodeBrain("test", str(config.DATA / "claude-code"))
+            await b.check()
+            self.cfg["brain"] = "claude_code"
+            config.save(self.cfg)
+            log.info("Claude Code обунаси орқали мия уланди")
+            return {"ok": True}
         if action == "tg_code":
             api_id = int(str(b.get("api_id", "")).strip())
             api_hash = (b.get("api_hash") or "").strip()
@@ -156,8 +168,15 @@ class Malika:
         raise ValueError("unknown action")
 
 
+class ClaudeCodeMissing(Exception):
+    pass
+
+
 def _human(e: Exception) -> str:
     n = type(e).__name__
+    if n == "RuntimeError" and str(e).startswith("Claude Code"):
+        return (f"{e}. Claude Code'га кирганингизни текширинг: терминалда claude деб ёзиб, "
+                "/login қилинг.")
     return {
         "PhoneCodeInvalid": "Код нотўғри.",
         "PhoneCodeExpired": "Код эскирди, қайта юборинг.",
@@ -168,6 +187,7 @@ def _human(e: Exception) -> str:
         "PermissionDeniedError": "Claude калитида рухсат йўқ.",
         "FloodWait": "Telegram кутишни сўради, бироздан кейин уриниб кўринг.",
         "ValueError": "Маълумот нотўғри тўлдирилган.",
+        "ClaudeCodeMissing": "Claude Code топилмади. Аввал уни ўрнатинг (кўрсатма шу бўлимда).",
     }.get(n, f"Хато: {n}")
 
 

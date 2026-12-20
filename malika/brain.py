@@ -68,29 +68,35 @@ class Brain:
                 yield s
 
     async def _stream(self, kwargs):
-        buf = ""
         async with self.client.messages.stream(**kwargs) as stream:
-            async for text in stream.text_stream:
-                buf += text
-                while True:
-                    m = _SENT_END.match(buf)
-                    # Жуда қисқа бўлакларни (масалан «Ha.») кейингиси билан бирлаштирамиз.
-                    if not m or (len(m.group(1)) < 12 and m.end() == len(buf)):
-                        break
-                    if len(m.group(1)) < 12:
-                        nxt = _SENT_END.match(buf, m.end())
-                        if not nxt:
-                            break
-                        yield buf[: nxt.end(1)].strip()
-                        buf = buf[nxt.end():]
-                        continue
-                    yield m.group(1).strip()
-                    buf = buf[m.end():]
+            async for sentence in split_sentences(stream.text_stream):
+                yield sentence
             final = await stream.get_final_message()
             if final.stop_reason == "refusal":
                 log.warning("Claude рад этди")
-        if buf.strip():
-            yield buf.strip()
+
+
+async def split_sentences(text_iter):
+    """Оқим билан келаётган матнни тайёр гапларга бўлади."""
+    buf = ""
+    async for text in text_iter:
+        buf += text
+        while True:
+            m = _SENT_END.match(buf)
+            # Жуда қисқа бўлакларни (масалан «Ha.») кейингиси билан бирлаштирамиз.
+            if not m or (len(m.group(1)) < 12 and m.end() == len(buf)):
+                break
+            if len(m.group(1)) < 12:
+                nxt = _SENT_END.match(buf, m.end())
+                if not nxt:
+                    break
+                yield buf[: nxt.end(1)].strip()
+                buf = buf[nxt.end():]
+                continue
+            yield m.group(1).strip()
+            buf = buf[m.end():]
+    if buf.strip():
+        yield buf.strip()
 
 
 _DONE_WORDS = ("xayr", "bo'ldi", "boldi", "yo'q", "yoq", "kerak emas", "hammasi shu",
@@ -116,3 +122,117 @@ class ScriptBrain:
             yield "Rahmat, yozib oldim. Yana nima deb yetkazay?"
         else:
             yield "Tushunarli, yozib oldim. Yana biror gap bormi?"
+
+
+# ---------- Claude Code обунаси орқали ----------
+# Малика токенни олмайди ва сақламайди: компьютердаги расмий Claude Code дастурини
+# (`claude -p`, headless режим) ишга туширади, у эса эгасининг ўз логини билан ишлайди.
+
+def find_claude() -> str | None:
+    import os
+    import shutil
+    found = shutil.which("claude")
+    if found:
+        return found
+    home = os.path.expanduser("~")
+    for p in (os.path.join(home, ".local", "bin", "claude.exe"),
+              os.path.join(home, ".local", "bin", "claude"),
+              os.path.join(home, "AppData", "Roaming", "npm", "claude.cmd")):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+class ClaudeCodeBrain:
+    TIMEOUT = 40
+
+    def __init__(self, owner: str, workdir: str):
+        self.owner = owner
+        self.system = SYSTEM_PROMPT.format(owner=owner, end=END_TAG)
+        self.workdir = workdir
+
+    def greeting(self) -> str:
+        return GREETING.format(owner=self.owner)
+
+    def _cmd(self, exe: str) -> list[str]:
+        args = ["-p", "--model", "haiku", "--tools", "", "--disallowedTools", "mcp__*",
+                "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
+                "--max-turns", "1", "--output-format", "stream-json", "--verbose",
+                "--include-partial-messages", "--system-prompt", self.system]
+        if exe.lower().endswith((".cmd", ".bat")):
+            return ["cmd", "/c", exe, *args]
+        return [exe, *args]
+
+    @staticmethod
+    def _prompt(messages: list[dict]) -> str:
+        lines = []
+        for m in messages[1:]:  # биринчиси «(qo'ng'iroq boshlandi)»
+            who = "Malika" if m["role"] == "assistant" else "Qo'ng'iroq qiluvchi"
+            lines.append(f"{who}: {m['content']}")
+        return ("Telefon suhbati hozirgacha:\n" + "\n".join(lines) +
+                "\n\nMalikaning keyingi javobini yoz: faqat javob matni, ko'pi bilan 2 ta qisqa gap.")
+
+    async def _texts(self, prompt: str):
+        import asyncio
+        import json
+        import os
+        exe = find_claude()
+        if not exe:
+            raise RuntimeError("Claude Code topilmadi")
+        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY",)}
+        os.makedirs(self.workdir, exist_ok=True)
+        proc = await asyncio.create_subprocess_exec(
+            *self._cmd(exe), cwd=self.workdir, env=env,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE, limit=2**20)
+        proc.stdin.write(prompt.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+        error = None
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.TIMEOUT
+        try:
+            while True:
+                left = deadline - loop.time()
+                if left <= 0:
+                    raise RuntimeError("Claude Code vaqtida javob bermadi")
+                try:
+                    raw = await asyncio.wait_for(proc.stdout.readline(), left)
+                except asyncio.TimeoutError:
+                    raise RuntimeError("Claude Code vaqtida javob bermadi") from None
+                if not raw:
+                    break
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                if d.get("type") == "stream_event":
+                    ev = d.get("event") or {}
+                    delta = ev.get("delta") or {}
+                    if ev.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                        yield delta.get("text", "")
+                elif d.get("type") == "result" and d.get("is_error"):
+                    error = d.get("result") or d.get("subtype") or "error"
+        finally:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            err = (await proc.stderr.read()).decode("utf-8", "replace").strip()
+            await proc.wait()
+        if error or (proc.returncode not in (0, None) and err):
+            raise RuntimeError(f"Claude Code: {error or err[:300]}")
+
+    async def sentences(self, messages: list[dict]):
+        async for s in split_sentences(self._texts(self._prompt(messages))):
+            yield s
+
+    async def check(self) -> str:
+        """Claude Code ўрнатилган ва киритилганини битта қисқа савол билан текширади."""
+        out = ""
+        async for t in self._texts("Faqat 'tayyor' deb javob ber."):
+            out += t
+        if not out.strip():
+            raise RuntimeError("Claude Code javob bermadi")
+        return out.strip()
